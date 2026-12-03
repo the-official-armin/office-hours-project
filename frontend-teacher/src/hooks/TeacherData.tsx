@@ -3,7 +3,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { teacherApi, USE_MOCKS } from '../api/teacher'
 import { resetExample, runReminders } from '../api/mocks/demo'
-import type { Booking, BookingRequest, DayOff, HoursInput, Note, ShellData, Teacher, TeacherSettings } from '../types'
+import type {
+  Booking,
+  BookingRequest,
+  DayOff,
+  HoursInput,
+  Invitation,
+  InviteInput,
+  Note,
+  ShellData,
+  StudentSummary,
+  Teacher,
+  TeacherSettings,
+} from '../types'
 import { pendingRequests, type World } from '../lib/rules'
 
 export interface TeacherData {
@@ -11,6 +23,8 @@ export interface TeacherData {
   settings: TeacherSettings
   bookings: Booking[]
   requests: BookingRequest[]
+  /** The invitations this teacher sent, every status. */
+  invitations: Invitation[]
   notes: Note[]
 }
 
@@ -31,6 +45,10 @@ export interface TeacherContextValue {
   addDayOff: (input: { date: string; reason: string }) => Promise<{ dayOff: DayOff; affected: number }>
   removeDayOff: (date: string) => Promise<void>
   answerRequest: (id: string, answer: 'accepted' | 'declined') => Promise<BookingRequest>
+  /** The students that can be invited. Loaded when the invite form opens, not with the page. */
+  getStudents: () => Promise<StudentSummary[]>
+  inviteStudent: (input: InviteInput) => Promise<Invitation>
+  withdrawInvitation: (id: string) => Promise<void>
 }
 
 const TeacherContext = createContext<TeacherContextValue | null>(null)
@@ -43,15 +61,16 @@ export function TeacherDataProvider({ children }: { children: ReactNode }) {
   const alive = useRef(true)
 
   const load = useCallback(async () => {
-    const [teacher, settings, bookings, requests, notes] = await Promise.all([
+    const [teacher, settings, bookings, requests, invitations, notes] = await Promise.all([
       teacherApi.getTeacher(),
       teacherApi.getSettings(),
       teacherApi.getBookings(),
       teacherApi.getRequests(),
+      teacherApi.getInvitations(),
       teacherApi.getNotes(),
     ])
     if (!alive.current) return
-    setData({ teacher, settings, bookings, requests, notes })
+    setData({ teacher, settings, bookings, requests, invitations, notes })
     setNow(new Date())
   }, [])
 
@@ -102,6 +121,8 @@ export function TeacherDataProvider({ children }: { children: ReactNode }) {
     }
   }, [load, data])
 
+  const getStudents = useCallback(() => teacherApi.getStudents(), [])
+
   const commit = useCallback(
     async <T,>(write: Promise<T>): Promise<T> => {
       const result = await write
@@ -127,8 +148,11 @@ export function TeacherDataProvider({ children }: { children: ReactNode }) {
       addDayOff: (input) => commit(teacherApi.addDayOff(input)),
       removeDayOff: (date) => commit(teacherApi.removeDayOff(date)),
       answerRequest: (id, answer) => commit(teacherApi.answerRequest(id, answer)),
+      getStudents,
+      inviteStudent: (input) => commit(teacherApi.inviteStudent(input)),
+      withdrawInvitation: (id) => commit(teacherApi.withdrawInvitation(id)),
     }),
-    [status, error, data, now, refresh, commit],
+    [status, error, data, now, refresh, commit, getStudents],
   )
 
   return <TeacherContext.Provider value={value}>{children}</TeacherContext.Provider>
@@ -152,7 +176,7 @@ export function toTeacherShell(data: TeacherData): ShellData {
   return {
     user: { name: data.teacher.name, subtitle: data.teacher.subject },
     notes: data.notes,
-    badges: { requests: pendingRequests(data.requests, data.teacher.id).length, disrupted: 0 },
+    badges: { requests: pendingRequests(data.requests, data.teacher.id).length, disrupted: 0, invitations: 0 },
   }
 }
 

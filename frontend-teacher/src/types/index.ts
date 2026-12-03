@@ -80,6 +80,43 @@ export interface BookingRequest {
   note: string
 }
 
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn'
+
+/**
+ * "Invite a student": a teacher asks one student to come to one of their office hours. It holds no spot. When the student
+ * accepts, a booking is made with the normal booking rules (spots left, no time clash), and the teacher is told.
+ */
+export interface Invitation {
+  id: string
+  teacherId: string
+  studentId: string
+  studentName: string
+  date: string
+  timingId: string
+  /** Why the teacher wants to see the student. It becomes the reason of the booking when the student accepts. */
+  message: string
+  status: InvitationStatus
+  /** The booking that was made when the student accepted. */
+  bookingId?: string
+  /** When the invitation was sent (ISO). Optional, like Booking.createdAt. */
+  createdAt?: string
+}
+
+/** What the teacher sends to invite a student. */
+export interface InviteInput {
+  studentId: string
+  date: string
+  timingId: string
+  message: string
+}
+
+/** A student the teacher can pick in "Invite a student". */
+export interface StudentSummary {
+  id: string
+  name: string
+  grade: string
+}
+
 export type ReminderLead = '30 minutes' | '1 hour' | '1 day'
 
 export interface TeacherPrefs {
@@ -154,6 +191,7 @@ export type RuleCode =
   | 'no_office_hour'
   | 'full'
   | 'already_booked'
+  | 'already_invited'
   | 'conflict'
   | 'reason'
   | 'duplicate_day_off'
@@ -170,6 +208,8 @@ export interface ShellData {
     requests: number
     /** Student: upcoming bookings flagged as disrupted. */
     disrupted: number
+    /** Student: invitations from teachers that are waiting for an answer. */
+    invitations: number
   }
 }
 

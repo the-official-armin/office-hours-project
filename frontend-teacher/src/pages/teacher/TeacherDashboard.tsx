@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Banner from '../../components/common/Banner'
-import { LinkButton, TextButton } from '../../components/common/Button'
+import Button, { LinkButton, TextButton } from '../../components/common/Button'
 import Card, { CardHead, CardTitle, Empty, Eyebrow, Row } from '../../components/common/Card'
 import Chip from '../../components/common/Chip'
 import { ErrorText } from '../../components/common/fields'
@@ -11,6 +11,7 @@ import Icon from '../../components/common/Icon'
 import PageHeader from '../../components/common/PageHeader'
 import { DateBlock, SpotsEnd } from '../../components/common/SpotDots'
 import { RequestsModal, UpcomingModal } from '../../components/teacher/DashboardModals'
+import InviteModal from '../../components/teacher/InviteModal'
 import RequestMini from '../../components/teacher/RequestMini'
 import { teacherWorld, useTeacherData } from '../../hooks/TeacherData'
 import { useAction } from '../../hooks/useAction'
@@ -45,7 +46,7 @@ function ViewAll({ label, onClick }: { label: string; onClick: () => void }) {
 export default function TeacherDashboard() {
   const { data, now, answerRequest } = useTeacherData()
   const { run, error, pending, isPending } = useAction()
-  const [modal, setModal] = useState<'upcoming' | 'requests' | null>(null)
+  const [modal, setModal] = useState<'upcoming' | 'requests' | 'invite' | null>(null)
 
   const t = data.teacher
   const world = teacherWorld(data)
@@ -63,6 +64,7 @@ export default function TeacherDashboard() {
         subtitle={formatDateLong(today)}
         actions={
           <div className="flex flex-wrap gap-3">
+            <Button onClick={() => setModal('invite')}>Invite a student</Button>
             <LinkButton to="/teacher/days-off">Mark a day off</LinkButton>
             <LinkButton to="/teacher/office-hours" variant="primary">
               Edit office hours
@@ -207,6 +209,7 @@ export default function TeacherDashboard() {
 
       {modal === 'upcoming' && <UpcomingModal onClose={() => setModal(null)} />}
       {modal === 'requests' && <RequestsModal onClose={() => setModal(null)} />}
+      {modal === 'invite' && <InviteModal onClose={() => setModal(null)} />}
     </>
   )
 }

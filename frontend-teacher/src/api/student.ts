@@ -1,10 +1,11 @@
 // Owner: Subgroup B (Teacher desktop UI). The ONLY way Student pages reach data (same pattern as teacher.ts).
 // VITE_USE_MOCKS=true (default) answers from the local mock store; false calls the real backend.
 // Paths follow backend/README.md (the source of truth). The backend enforces every rule in src/lib/rules.ts.
-import type { Booking, BookingRequest, CalendarData, Note, StudentSettings, Teacher } from '../types'
+import type { Booking, BookingRequest, CalendarData, Invitation, Note, StudentSettings, Teacher } from '../types'
 import { guardMock } from '../auth/guardMock'
 import { calendarInRange } from '../lib/studentCalendar'
 import { USE_MOCKS, request } from './client'
+import { emptyIfMissing } from './errors'
 import { mockStudentApi, type BookSpotInput, type SendRequestInput } from './mocks/mockStudent'
 
 export type { BookSpotInput, SendRequestInput }
@@ -23,6 +24,10 @@ export interface StudentApi {
   cancelBooking(id: string): Promise<void>
   sendRequest(input: SendRequestInput): Promise<BookingRequest>
   cancelRequest(id: string): Promise<void>
+  /** The invitations teachers sent to this student, whatever their status. */
+  getInvitations(): Promise<Invitation[]>
+  /** Accepting books a spot in that office hour (booking rules apply); declining just tells the teacher. */
+  answerInvitation(id: string, answer: 'accepted' | 'declined'): Promise<Invitation>
   getSettings(): Promise<StudentSettings>
   saveSettings(input: StudentSettings): Promise<StudentSettings>
   getNotes(): Promise<Note[]>
@@ -49,6 +54,9 @@ export const realStudentApi: StudentApi = {
   cancelBooking: (id) => request(`/bookings/${id}`, { method: 'DELETE' }),
   sendRequest: (input) => request('/requests', { method: 'POST', ...body(input) }),
   cancelRequest: (id) => request(`/requests/${id}`, { method: 'DELETE' }),
+  // Invitations are not in the backend yet (proposed in docs/api-contract.md, "Invitations").
+  getInvitations: () => emptyIfMissing(request<Invitation[]>('/invitations?view=student')),
+  answerInvitation: (id, answer) => request(`/invitations/${id}/answer`, { method: 'POST', ...body({ answer }) }),
   getSettings: () => request('/student/settings'),
   saveSettings: (input) => request('/student/settings', { method: 'PUT', ...body(input) }),
   getNotes: () => request('/notifications?view=student'),

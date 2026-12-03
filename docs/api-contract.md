@@ -50,6 +50,7 @@ exception handler that produces this shape (including for request-validation err
 | `no_office_hour` | 409 | The teacher has no office hour at that day and time |
 | `full` | 409 | Every spot in that office hour is taken (`taken >= max`). Also the answer to a race: two students book the last spot and the second one loses |
 | `already_booked` | 409 | The student already has a confirmed booking in that office hour |
+| `already_invited` | 409 | That student already has a waiting invitation from this teacher to that office hour (proposed, see [Invitations](#invitations-proposed)) |
 | `conflict` | 409 | The student has another booking that overlaps in time, with any teacher |
 | `duplicate_day_off` | 409 | That date is already a day off |
 | `seat_floor` | 409 | Seats per office hour cannot drop below the number of students booked in the fullest upcoming office hour |
@@ -67,6 +68,7 @@ body is shown as `message`. A `422` with FastAPI's own `detail` is what a malfor
 | Seats per office hour | 1 to 30, default 4 (`MIN_SEATS`, `MAX_SEATS`, `DEFAULT_SEATS`) | saving office hours |
 | Booking reason | 10 to 300 characters after trimming (`REASON_MIN`, `REASON_MAX`) | booking a spot |
 | Request reason | at least 10 characters after trimming | sending a request |
+| Invitation message | 10 to 300 characters after trimming (`INVITE_MESSAGE_MIN`, `INVITE_MESSAGE_MAX`) | a teacher inviting a student |
 | Reminder time | `"30 minutes"`, `"1 hour"`, `"1 day"` = 30, 60, 1440 minutes before (`LEAD_MINUTES`) | reminders |
 
 ## 3. Types (from `src/types/index.ts`)
@@ -95,6 +97,17 @@ interface BookingRequest {
   date: string; time: string; reason: string
   status: 'pending' | 'accepted' | 'declined'; note: string
 }
+/** "Invite a student" (proposed, not in the backend yet). A teacher asks one student to come to one office hour. It holds no spot. */
+interface Invitation {
+  id: string; teacherId: string; studentId: string; studentName: string
+  date: string; timingId: string
+  message: string           // why the teacher wants to see the student; becomes the booking's reason when accepted
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn'
+  bookingId?: string        // the booking made when the student accepted
+  createdAt?: string        // ISO 8601
+}
+interface InviteInput { studentId: string; date: string; timingId: string; message: string }
+interface StudentSummary { id: string; name: string; grade: string }
 type ReminderLead = '30 minutes' | '1 hour' | '1 day'
 interface TeacherPrefs { email: string; remind: boolean; booking: boolean; cancel: boolean; request: boolean; morning: boolean; lead: ReminderLead }
 interface StudentPrefs { id: string; name: string; grade: string; email: string; remind: boolean; booked: boolean; answer: boolean; out: boolean; lead: ReminderLead }
@@ -219,6 +232,42 @@ All require role `teacher`. "Me" is the teacher profile of the token's user. A t
 - Accepting **does not create a booking**. It only records the answer.
 - Side effect: tell the student (section 7).
 
+### Invitations (proposed)
+
+A teacher asks one student to come to one of their office hours. **None of this is in the backend yet**; it works in mock mode and
+the paths below follow the backend's naming. An invitation holds no spot. The student accepts (which books the spot) or declines.
+The student side is in section 6.
+
+### `getStudents`: `GET /teacher/students` (proposed)
+- Response `200`: `StudentSummary[]` (`id`, `name`, `grade`), every student at the school, sorted by name. Teacher only. Nothing else
+  about a student (no email) is sent. Used to fill the "Invite a student" form; a search (`?q=`) can be added when the list gets long.
+
+### `getInvitations`: `GET /invitations?view=teacher` (proposed)
+- Response `200`: `Invitation[]`: this teacher's, every status (history included).
+
+### `inviteStudent`: `POST /invitations` (proposed)
+- Request: `{ "studentId": "7", "date": "2026-10-22", "timingId": "t1", "message": "Let us go over your test corrections." }`
+- Response `201` (or `200`): the new `Invitation` (`status: "pending"`; `teacherId` comes from the token).
+- Server must enforce, **in this order** (`checkInvite`):
+  1. the teacher exists -> `not_found`; `studentId` present -> `missing`; `date` and `timingId` present -> `missing`
+  2. `message` is 10 to 300 characters after trimming -> `reason`
+  3. the teacher has that timing and it runs that weekday -> `no_office_hour`
+  4. the teacher is not out that day -> `day_off`
+  5. the office hour has not started yet -> `past`
+  6. this student has no confirmed booking in that office hour -> `already_booked`
+  7. the office hour still has room (confirmed bookings `< max`) -> `full`
+  8. this student has no `pending` invitation from this teacher to the same date and timing -> `already_invited`
+  9. the student exists -> `not_found`
+- It does **not** look at the student's other bookings: a teacher must never learn another teacher's bookings. A time clash is
+  checked when the student accepts.
+- It holds no spot, so it does not count towards `max`.
+- Side effect: tell the student (section 7).
+
+### `withdrawInvitation`: `DELETE /invitations/{id}` (proposed)
+- Response `204`. Sets `status` to `withdrawn` (the record is kept, so both sides see their history).
+- Error: `not_found` if it is not this teacher's or is no longer `pending`.
+- Side effect: tell the student.
+
 ### `getNotes`: `GET /notifications?view=teacher`
 - Response `200`: `Note[]`, newest first, this user's only.
 
@@ -292,6 +341,21 @@ All require role `student`. "Me" is the token's user.
 - Response `204`. The request is removed. Error: `not_found` if it is not this student's or is no longer `pending`.
 - Side effect: tell the teacher.
 
+### `getInvitations`: `GET /invitations?view=student` (proposed)
+- Response `200`: `Invitation[]`: the invitations teachers sent to this student, every status. See [Invitations](#invitations-proposed) in section 5.
+- The frontend shows a `pending` invitation whose office hour has already started as "Expired" (it works that out itself, so the server
+  needs no `expired` status).
+
+### `answerInvitation`: `POST /invitations/{id}/answer` (proposed)
+- Request: `{ "answer": "accepted" }` or `{ "answer": "declined" }`. Response `200`: the updated `Invitation` (`status`, and `bookingId` when accepted).
+- Error: `not_found` if it is not this student's or is no longer `pending`.
+- **Accepting books the spot** with exactly the rules and the transaction of `bookSpot` (steps 2 to 7: `no_office_hour`, `day_off`,
+  `past`, `full`, `already_booked`, `conflict`), using the invitation's `message` as the booking's `reason`. When a rule refuses it,
+  nothing changes and the invitation stays `pending`, so the student can still decline. The frontend turns "Accept" off and shows the
+  reason when its own copy of the rules already refuses it (`checkAcceptInvitation`).
+- Declining has no extra rules and books nothing.
+- Side effect: tell the teacher (section 7).
+
 ### `getSettings`: `GET /student/settings`  /  `saveSettings`: `PUT /student/settings`
 - Type `StudentSettings` (`id` is read-only: ignore it on save).
 ```json
@@ -316,6 +380,10 @@ reminders: never create two notifications with the same key for one person.
 | Student sends a request | teacher | "{student} sent a request for {date} at {time}." | teacher `request` |
 | Student cancels a request | teacher | "{student} cancelled the request for {date}." | teacher `request` |
 | Teacher accepts / declines | the student | "{teacher} accepted|declined your request for {date} at {time}." | student `answer` |
+| Teacher invites a student (proposed) | the student | "{teacher} invited you to {timing} on {date}. Accept to book your spot." | none: an invitation needs an answer, so it is always sent |
+| Student accepts an invitation (proposed) | teacher | "{student} accepted your invitation and booked {timing} on {date}." | teacher `booking` |
+| Student declines an invitation (proposed) | teacher | "{student} declined your invitation to {timing} on {date}." | none |
+| Teacher withdraws an invitation (proposed) | the student | "{teacher} withdrew the invitation for {date}." | none |
 | Teacher adds a day off | each student with an upcoming booking that day | "{teacher} is out on {Thursday, October 22}. Cancel your booking and pick another time." | student `out` |
 | Teacher removes a day off | same students | "{teacher} is back on {Thursday, October 22}. Your booking is on again." | student `out` |
 | Teacher saves office hours: time or name changed | students booked in that timing | "{teacher} moved {timing} to {12:20 - 12:50 PM}. Your booking on {date} still stands." | student `out` |
@@ -340,6 +408,8 @@ Each rule lives in `src/lib/rules.ts` (with tests). The server must apply the sa
 | One booking per student per office hour | `checkBooking` | `bookSpot` | `already_booked` |
 | No overlapping bookings for a student, with any teacher | `conflictingBooking` | `bookSpot` | `conflict` |
 | Reason 10 to 300 characters | `checkBookingReason`, `checkRequest` | `bookSpot`, `sendRequest` | `reason` |
+| A teacher can invite a student only into an office hour that exists, is on a working day, has not started, has room and does not already hold that student; one waiting invitation per student and office hour (proposed) | `checkInvite` | `inviteStudent` | `missing`, `reason`, `no_office_hour`, `day_off`, `past`, `already_booked`, `full`, `already_invited` |
+| Accepting an invitation books a spot with the booking rules; the invitation stays open when a rule refuses it (proposed) | `checkAcceptInvitation` (uses `checkBooking`) | `answerInvitation(accept)` | `no_office_hour`, `day_off`, `past`, `full`, `already_booked`, `conflict`, `not_found` |
 | Timing validation (count, names, times, days, overlap) | `validateHours`, `checkHours` | `saveHours` | `invalid` |
 | Seats per office hour 1 to 30, never below the most students booked in one upcoming office hour | `minSeats`, `fullestOfficeHour`, `checkHours` | `saveHours` | `invalid`, `seat_floor` |
 | A day off never deletes bookings; it only counts them | `affectedOn` | `addDayOff` | none |
@@ -396,6 +466,7 @@ The frontend works without these today. Each one would remove a workaround.
 | Wanted from the backend | Why | What the frontend does until then |
 | --- | --- | --- |
 | ~~`createdAt` (ISO 8601) on every `Booking`~~ **Done** on `origin/main` (`0391a7f`, `null` allowed) | The teacher lists students in the order they booked | `createdAt` stays optional in `Booking`. When it is missing or `null`, bookings are ordered by `id` (numbers compare as numbers), which is the order the backend creates them in |
+| **Invitations** ("a teacher asks a student to come to an office hour"): the five endpoints in sections 5 and 6 (`GET /teacher/students`, `GET /invitations?view=`, `POST /invitations`, `DELETE /invitations/{id}`, `POST /invitations/{id}/answer`), an `invitations` table (`id`, `teacher_id`, `student_id`, `appointment_date`, `timing_id`, `message`, `status`, `booking_id` nullable, `created_at`) and the four notifications in section 7 | The teacher wants to call a student in, for example after a missed test. It works in mock mode only today | In real mode the two invitation lists answer "no invitations" while the backend says `404` (`emptyIfMissing`), so every page still loads. "Invite a student" shows "Request failed (404)." and the student list in that form stays empty |
 | A date-range query on the student lists, for example `GET /bookings?view=student&from=&to=` and `GET /requests?view=student&from=&to=` | The My calendar page needs only a week, month or quarter | It fetches the whole `view=student` lists and cuts them to the range in the browser (`calendarInRange`). Fine for one school year, wasteful beyond that |
 
 ### Authentication gaps

@@ -84,10 +84,14 @@ test.describe('My calendar at 1280px', () => {
     await expect(panel.getByText('Nothing booked.')).toBeVisible()
     await expect(panel.getByRole('link', { name: 'Find a teacher' })).toBeVisible()
 
+    // The first empty day of the quarter is in the past, except on the 1st of a month: then the grid starts today and has no past day.
     const past = page.getByRole('region', { name: /Quarter calendar/ }).locator('button[aria-label$="nothing booked"]').first()
-    await past.click()
-    await expect(panel.getByText('Nothing booked.')).toBeVisible()
-    await expect(panel.getByRole('link', { name: 'Find a teacher' })).toHaveCount(0)
+    const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+    if (!(await past.getAttribute('aria-label'))?.startsWith(todayLabel)) {
+      await past.click()
+      await expect(panel.getByText('Nothing booked.')).toBeVisible()
+      await expect(panel.getByRole('link', { name: 'Find a teacher' })).toHaveCount(0)
+    }
   })
 
   test('Week, Month and Quarter all work, and moving on fetches the next range', async ({ page }) => {

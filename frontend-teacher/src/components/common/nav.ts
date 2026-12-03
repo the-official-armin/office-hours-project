@@ -52,6 +52,7 @@ export const NAV_TREE: Record<Role, NavNode[]> = {
       kids: [
         { id: 'requests', label: 'Booking requests', to: '/teacher/requests?tab=requests', defaultTab: true, badge: 'requests' },
         { id: 'booked', label: 'Booked seats', to: '/teacher/requests?tab=bookings' },
+        { id: 'invites', label: 'Invitations', to: '/teacher/requests?tab=invitations' },
       ],
     },
     { id: 'settings', label: 'Settings', to: '/teacher/settings', icon: 'sliders' },
@@ -68,6 +69,7 @@ export const NAV_TREE: Record<Role, NavNode[]> = {
         { id: 'up', label: 'Upcoming', to: '/student/bookings?tab=up', defaultTab: true, badge: 'disrupted' },
         { id: 'past', label: 'Past', to: '/student/bookings?tab=past' },
         { id: 'req', label: 'Requests', to: '/student/bookings?tab=req' },
+        { id: 'inv', label: 'Invitations', to: '/student/bookings?tab=inv', badge: 'invitations' },
       ],
     },
     { id: 'settings', label: 'Settings', to: '/student/settings', icon: 'sliders' },
@@ -79,7 +81,8 @@ export interface TabItem {
   label: string
   to: string
   icon: IconName
-  badge?: BadgeKey
+  /** One or more counts to add up on the tab. */
+  badge?: BadgeKey | BadgeKey[]
   prefix?: boolean
 }
 
@@ -96,7 +99,7 @@ export const TAB_ITEMS: Record<Role, TabItem[]> = {
     { id: 'home', label: 'Home', to: '/student', icon: 'grid' },
     { id: 'mycal', label: 'Calendar', to: '/student/calendar', icon: 'cal' },
     { id: 'teachers', label: 'Teachers', to: '/student/teachers', icon: 'user', prefix: true },
-    { id: 'bookings', label: 'Bookings', to: '/student/bookings', icon: 'calcheck', badge: 'disrupted' },
+    { id: 'bookings', label: 'Bookings', to: '/student/bookings', icon: 'calcheck', badge: ['disrupted', 'invitations'] },
     { id: 'settings', label: 'Settings', to: '/student/settings', icon: 'sliders' },
   ],
 }

@@ -26,9 +26,12 @@ To check the app on any day, run the tests with a fixed date: `$env:VITE_TEST_NO
 ## Routes
 
 - Teacher: `/teacher` (Dashboard), `/teacher/calendar`, `/teacher/office-hours`, `/teacher/days-off`,
-  `/teacher/requests?tab=requests|bookings`, `/teacher/settings`
+  `/teacher/requests?tab=requests|bookings|invitations`, `/teacher/settings`
 - Student: `/student` (Home), `/student/calendar` (My calendar), `/student/teachers`, `/student/teachers/:teacherId?day=YYYY-MM-DD`,
-  `/student/bookings?tab=up|past|req`, `/student/settings`
+  `/student/bookings?tab=up|past|req|inv`, `/student/settings`
+- Inviting a student: a teacher chooses "Invite a student" (Dashboard or Booking requests), picks a student, an office hour with room
+  and writes why. The student sees it on Home and in My bookings -> Invitations, and accepts (which books the spot, with the normal
+  booking rules) or declines. Mock mode only for now: the backend endpoints are proposed under "Invitations" in `docs/api-contract.md`.
 - Sign in: `/login` (student or teacher), `/student/login`, `/teacher/login`. Everything else needs a signed-in person of the right role.
   In mock mode sign in as `maya` or `daniel` (students) or `rivera` or `okafor` (teachers) with the password `demo-password`;
   the sign-in page lists them. In real mode it uses the backend's `POST /auth/login` and `GET /auth/me`.

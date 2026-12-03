@@ -1,5 +1,5 @@
-// Owner: Subgroup B (Teacher desktop UI). Purpose: the student's home: bookings at a glance, open spots this week,
-// and the requests waiting for an answer.
+// Owner: Subgroup B (Teacher desktop UI). Purpose: the student's home: invitations from teachers waiting for an answer,
+// bookings at a glance, open spots this week, and the requests waiting for an answer.
 import { Link, useNavigate } from 'react-router-dom'
 import Banner from '../../components/common/Banner'
 import Button, { LinkButton } from '../../components/common/Button'
@@ -8,10 +8,24 @@ import Chip from '../../components/common/Chip'
 import { ErrorText } from '../../components/common/fields'
 import PageHeader from '../../components/common/PageHeader'
 import { DateBlock, SpotDots } from '../../components/common/SpotDots'
+import InvitationRow from '../../components/student/InvitationRow'
 import { myWorld, spotWorld, useStudentData } from '../../hooks/StudentData'
 import { useAction } from '../../hooks/useAction'
 import { DOW_SHORT, dowOf, formatDateLong, formatDateShort, formatMonthDay, formatRange, formatTime, formatTimeShort, plural, toISODate } from '../../lib/dates'
-import { conflictingBooking, disruption, DISRUPT_TEXT, findTeacher, listSlots, timingOf, upcomingBookings, type Opening } from '../../lib/rules'
+import {
+  checkAcceptInvitation,
+  conflictingBooking,
+  disruption,
+  DISRUPT_TEXT,
+  errorOf,
+  findTeacher,
+  invitationTiming,
+  listSlots,
+  timingOf,
+  upcomingBookings,
+  waitingInvitations,
+  type Opening,
+} from '../../lib/rules'
 
 function greeting(hour: number): string {
   if (hour < 12) return 'Good morning'
@@ -30,8 +44,9 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
 }
 
 export default function StudentHome() {
-  const { data, now, cancelRequest } = useStudentData()
+  const { data, now, cancelRequest, answerInvitation } = useStudentData()
   const { run, error, pending, isPending } = useAction()
+  const answers = useAction()
   const navigate = useNavigate()
 
   const me = data.settings
@@ -45,6 +60,7 @@ export default function StudentHome() {
   const nextTeacher = next ? findTeacher(mine, next.teacherId) : undefined
   const nextTiming = next ? timingOf(mine, next) : undefined
   const pend = data.requests.filter((r) => r.status === 'pending')
+  const invites = waitingInvitations(mine, data.invitations, () => true, now)
   const teacherCount = new Set(up.map((b) => b.teacherId)).size
 
   const open: Opening[] = data.teachers
@@ -68,6 +84,41 @@ export default function StudentHome() {
           </LinkButton>
         }
       />
+
+      {invites.length > 0 && (
+        <Card aria-labelledby="inv-h">
+          <CardHead>
+            <CardTitle id="inv-h">{invites.length > 1 ? 'Invitations from your teachers' : 'An invitation from your teacher'}</CardTitle>
+            <Link to="/student/bookings?tab=inv" className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-bold text-link">
+              See all
+            </Link>
+          </CardHead>
+          <ErrorText>{answers.error}</ErrorText>
+          {invites.map((i, n) => {
+            const t = findTeacher(mine, i.teacherId)
+            return (
+              <InvitationRow
+                key={i.id}
+                first={n === 0}
+                invitation={i}
+                teacher={t}
+                timing={invitationTiming(mine, i)}
+                view="waiting"
+                blocked={errorOf(checkAcceptInvitation(spots, i, me.id, now))}
+                busy={answers.isPending(`accepted:${i.id}`) ? 'accepted' : answers.isPending(`declined:${i.id}`) ? 'declined' : null}
+                disabled={answers.pending}
+                onAnswer={(answer) =>
+                  answers.run(
+                    `${answer}:${i.id}`,
+                    () => answerInvitation(i.id, answer),
+                    answer === 'accepted' ? `Booked with ${t?.name ?? 'your teacher'}. They were told.` : 'Invitation declined.',
+                  )
+                }
+              />
+            )
+          })}
+        </Card>
+      )}
 
       <section
         aria-label="Your week at a glance"

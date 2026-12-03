@@ -106,3 +106,55 @@ describe('real student API paths', () => {
     expect(calls.every((c) => !c.path.includes('/student/calendar'))).toBe(true)
   })
 })
+
+describe('invitations (proposed endpoints, see "Invitations" in docs/api-contract.md)', () => {
+  it('teacher: lists students and invitations, invites, and withdraws', async () => {
+    const calls = stubFetch()
+    const api = realTeacherApi
+    await api.getStudents()
+    await api.getInvitations()
+    await api.inviteStudent({ studentId: 'maya', date: '2026-10-22', timingId: 't1', message: 'Let us go over your test.' })
+    await api.withdrawInvitation('12')
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /teacher/students',
+      'GET /invitations?view=teacher',
+      'POST /invitations',
+      'DELETE /invitations/12',
+    ])
+    expect(calls[2].body).toEqual({ studentId: 'maya', date: '2026-10-22', timingId: 't1', message: 'Let us go over your test.' })
+  })
+
+  it('student: lists invitations and answers them', async () => {
+    const calls = stubFetch()
+    const api = realStudentApi
+    await api.getInvitations()
+    await api.answerInvitation('12', 'accepted')
+    await api.answerInvitation('13', 'declined')
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /invitations?view=student',
+      'POST /invitations/12/answer',
+      'POST /invitations/13/answer',
+    ])
+    expect(calls[1].body).toEqual({ answer: 'accepted' })
+    expect(calls[2].body).toEqual({ answer: 'declined' })
+  })
+
+  it('a backend without the invitation lists yet (404) answers "no invitations" instead of breaking the page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 })))
+    await expect(realTeacherApi.getInvitations()).resolves.toEqual([])
+    await expect(realStudentApi.getInvitations()).resolves.toEqual([])
+  })
+
+  it('still reports every other failure: a server error, or no connection', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'invalid', message: 'Boom' }), { status: 500 })))
+    await expect(realTeacherApi.getInvitations()).rejects.toMatchObject({ message: 'Boom', status: 500 })
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+    await expect(realStudentApi.getInvitations()).rejects.toMatchObject({ code: 'invalid' })
+  })
+
+  it('does not hide a missing endpoint for the actions: inviting says why it failed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 })))
+    await expect(realTeacherApi.inviteStudent({ studentId: 'maya', date: '2026-10-22', timingId: 't1', message: 'Let us go over your test.' })).rejects.toMatchObject({ status: 404 })
+    await expect(realTeacherApi.getStudents()).rejects.toMatchObject({ status: 404 })
+  })
+})

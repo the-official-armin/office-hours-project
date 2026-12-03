@@ -31,7 +31,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       handleUnauthorized()
       throw new RuleError('unauthorized', MESSAGES.unauthorized)
     }
-    throw new RuleError(body?.code ?? 'invalid', body?.message ?? `Request failed (${res.status}).`)
+    throw new RuleError(body?.code ?? 'invalid', body?.message ?? `Request failed (${res.status}).`, res.status)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T

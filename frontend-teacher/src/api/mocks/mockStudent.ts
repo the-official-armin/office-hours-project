@@ -1,8 +1,8 @@
 // Owner: Subgroup B (Teacher desktop UI). Local implementation of the Student API, backed by store.ts.
 // The signed-in student in mock mode is whoever signed in (identity.ts). Every action tells that booking's teacher.
-import type { Booking, BookingRequest, CalendarData, Note, StudentSettings, Teacher } from '../../types'
+import type { Booking, BookingRequest, CalendarData, Invitation, Note, StudentSettings, Teacher } from '../../types'
 import { formatDateShort, formatTime } from '../../lib/dates'
-import { checkBooking, checkBookingReason, checkRequest, findTeacher, hasStarted, timingOf } from '../../lib/rules'
+import { checkAcceptInvitation, checkBooking, checkBookingReason, checkRequest, findTeacher, hasStarted, timingOf } from '../../lib/rules'
 import { RuleError } from '../errors'
 import { assertOk, delay, pushNote, studentPrefsOf, teacherPrefsOf, worldOf } from './actions'
 import { meStudent } from './identity'
@@ -136,6 +136,51 @@ export const mockStudentApi = {
       if (!r) throw new RuleError('not_found', 'That request was already answered.')
       d.requests = d.requests.filter((x) => x.id !== id)
       pushNote(d, r.teacherId, `${r.studentName} cancelled the request for ${formatDateShort(r.date)}.`, teacherPrefsOf(d, r.teacherId).request)
+    })
+  },
+
+  /** The invitations teachers sent to this student, whatever their status. */
+  async getInvitations(): Promise<Invitation[]> {
+    await delay()
+    return getState().invitations.filter((i) => i.studentId === meStudent())
+  },
+
+  /**
+   * Accepting books a spot in that office hour, with the booking rules (room, no clash, not started, not a day off). When a
+   * rule blocks it nothing changes and the invitation stays open, so the student can still decline. Either answer tells the teacher.
+   */
+  async answerInvitation(id: string, answer: 'accepted' | 'declined'): Promise<Invitation> {
+    await delay()
+    return mutate((d) => {
+      const me = meStudent()
+      const i = d.invitations.find((x) => x.id === id && x.studentId === me && x.status === 'pending')
+      if (!i) throw new RuleError('not_found', 'That invitation was already answered.')
+      const t = findTeacher(worldOf(d), i.teacherId)
+      const x = t?.timings.find((y) => y.id === i.timingId)
+      const when = `${x?.name ?? 'an office hour'} on ${formatDateShort(i.date)}`
+      const name = studentPrefsOf(d, me).name
+      if (answer === 'declined') {
+        i.status = 'declined'
+        pushNote(d, i.teacherId, `${name} declined your invitation to ${when}.`)
+        return { ...i }
+      }
+      assertOk(checkAcceptInvitation(worldOf(d), i, me, new Date()))
+      const booking: Booking = {
+        id: nextId(d, 'b'),
+        teacherId: i.teacherId,
+        date: i.date,
+        timingId: i.timingId,
+        studentId: me,
+        studentName: name,
+        reason: i.message,
+        status: 'confirmed',
+        createdAt: new Date().toISOString(),
+      }
+      d.bookings.push(booking)
+      i.status = 'accepted'
+      i.bookingId = booking.id
+      pushNote(d, i.teacherId, `${name} accepted your invitation and booked ${when}.`, teacherPrefsOf(d, i.teacherId).booking)
+      return { ...i }
     })
   },
 

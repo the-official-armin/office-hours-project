@@ -1,5 +1,5 @@
 // Owner: Subgroup B (Teacher desktop UI). Helpers shared by the mock Teacher and Student APIs.
-import type { Note, StudentPrefs, TeacherPrefs } from '../../types'
+import type { Note, StudentPrefs, StudentSummary, TeacherPrefs } from '../../types'
 import type { Check, World } from '../../lib/rules'
 import { RuleError } from '../errors'
 import { MOCK_ACCOUNTS } from '../../auth/accounts'
@@ -24,6 +24,16 @@ export const teacherPrefsOf = (d: DemoState, id: string): TeacherPrefs => d.teac
 export function studentPrefsOf(d: DemoState, id: string): StudentPrefs {
   const known = MOCK_ACCOUNTS.find((a) => a.id === id)
   return d.studentPrefs[id] ?? defaultStudentPrefs(id, known?.name ?? id, known?.detail ?? '')
+}
+
+/** Every student the mock knows: people with settings, plus anyone who booked or sent a request (named from that). */
+export function studentsOf(d: DemoState): StudentSummary[] {
+  const found = new Map<string, StudentSummary>()
+  for (const p of Object.values(d.studentPrefs)) found.set(p.id, { id: p.id, name: p.name, grade: p.grade })
+  for (const x of [...d.bookings, ...d.requests]) {
+    if (x.studentId && x.studentName && !found.has(x.studentId)) found.set(x.studentId, { id: x.studentId, name: x.studentName, grade: '' })
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**

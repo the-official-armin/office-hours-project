@@ -50,6 +50,7 @@ real login), build the Alma integration, or write backend code.
 ## Status
 - [x] Teacher: Dashboard, Calendar, Office hours, Days off, Booking requests, Settings
 - [x] Student: Home, My calendar, Find a teacher, Book a spot (no seat numbers), My bookings, Settings
+- [x] A teacher invites a student to an office hour ("Invite a student", Invitations tabs); the student accepts (which books the spot) or declines. Mock mode only: the backend endpoints are proposed in `docs/api-contract.md` ("Invitations")
 - [x] Themes (3 palettes, light / dark / system), fixed sidebar
 - [ ] Put the school crest at `public/school-logo.png`
 - [x] `docs/api-contract.md` matches the current endpoints; `docs/backend-connection-report.md` lists what the backend still has to build

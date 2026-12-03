@@ -37,6 +37,12 @@ Run live in a browser against a copy of the backend (SQLite), as the demo studen
 - [ ] **Secrets.** `docker-compose.yml` and `alembic.ini` hold the development database user and password. Move them to
   environment variables / a gitignored `.env` before anything is deployed.
 
+- [ ] **Invitations ("a teacher asks a student to come").** New feature, built in the frontend in mock mode only. It needs five
+  endpoints (`GET /teacher/students`, `GET /invitations?view=teacher|student`, `POST /invitations`, `DELETE /invitations/{id}`,
+  `POST /invitations/{id}/answer`), an `invitations` table and four notifications. Accepting must book the spot with the same
+  transaction and rules as `POST /bookings`. Everything is written down under "Invitations (proposed)" in `api-contract.md`. Until it
+  exists, real mode shows no invitations and "Invite a student" fails with "Request failed (404)."; no other page is affected.
+
 ## Nice to have (the frontend works without them)
 
 - [x] `createdAt` on every booking. Done on `origin/main` (`0391a7f`); it can be `null`, and the frontend then falls back to the id.

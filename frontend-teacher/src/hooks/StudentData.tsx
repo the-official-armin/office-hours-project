@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { studentApi, type BookSpotInput, type SendRequestInput } from '../api/student'
 import { USE_MOCKS } from '../api/client'
 import { resetExample, runReminders } from '../api/mocks/demo'
-import type { Booking, BookingRequest, CalendarData, Note, ShellData, StudentSettings, Teacher } from '../types'
-import { disruption, upcomingBookings, type World } from '../lib/rules'
+import type { Booking, BookingRequest, CalendarData, Invitation, Note, ShellData, StudentSettings, Teacher } from '../types'
+import { disruption, upcomingBookings, waitingInvitations, type World } from '../lib/rules'
 
 export interface StudentData {
   teachers: Teacher[]
@@ -16,6 +16,8 @@ export interface StudentData {
   spotBookings: Booking[]
   /** This student's requests, every status. */
   requests: BookingRequest[]
+  /** The invitations teachers sent to this student, every status. */
+  invitations: Invitation[]
   notes: Note[]
 }
 
@@ -37,6 +39,8 @@ export interface StudentContextValue {
   cancelBooking: (id: string) => Promise<void>
   sendRequest: (input: SendRequestInput) => Promise<BookingRequest>
   cancelRequest: (id: string) => Promise<void>
+  /** Accepting books a spot in that office hour. */
+  answerInvitation: (id: string, answer: 'accepted' | 'declined') => Promise<Invitation>
   saveSettings: (input: StudentSettings) => Promise<StudentSettings>
 }
 
@@ -51,16 +55,17 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
   const alive = useRef(true)
 
   const load = useCallback(async () => {
-    const [teachers, settings, bookings, spotBookings, requests, notes] = await Promise.all([
+    const [teachers, settings, bookings, spotBookings, requests, invitations, notes] = await Promise.all([
       studentApi.getTeachers(),
       studentApi.getSettings(),
       studentApi.getBookings(),
       studentApi.getSpotBookings(),
       studentApi.getRequests(),
+      studentApi.getInvitations(),
       studentApi.getNotes(),
     ])
     if (!alive.current) return
-    setData({ teachers, settings, bookings, spotBookings, requests, notes })
+    setData({ teachers, settings, bookings, spotBookings, requests, invitations, notes })
     setNow(new Date())
     setVersion((v) => v + 1)
   }, [])
@@ -138,6 +143,7 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
       cancelBooking: (id) => commit(studentApi.cancelBooking(id)),
       sendRequest: (input) => commit(studentApi.sendRequest(input)),
       cancelRequest: (id) => commit(studentApi.cancelRequest(id)),
+      answerInvitation: (id, answer) => commit(studentApi.answerInvitation(id, answer)),
       saveSettings: (input) => commit(studentApi.saveSettings(input)),
     }),
     [status, error, data, now, version, refresh, commit, getCalendar],
@@ -176,7 +182,7 @@ export function toStudentShell(data: StudentData, now: Date): ShellData {
   return {
     user: { name: data.settings.name, subtitle: data.settings.grade },
     notes: data.notes,
-    badges: { requests: 0, disrupted },
+    badges: { requests: 0, disrupted, invitations: waitingInvitations(world, data.invitations, () => true, now).length },
   }
 }
 

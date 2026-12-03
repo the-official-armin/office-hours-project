@@ -32,14 +32,15 @@ beforeAll(async () => {
     vi.setSystemTime(new Date(import.meta.env.VITE_TEST_NOW))
   }
   resetState()
-  const [teacher, settings, bookings, requests, notes] = await Promise.all([
+  const [teacher, settings, bookings, requests, invitations, notes] = await Promise.all([
     teacherApi.getTeacher(),
     teacherApi.getSettings(),
     teacherApi.getBookings(),
     teacherApi.getRequests(),
+    teacherApi.getInvitations(),
     teacherApi.getNotes(),
   ])
-  data = { teacher, settings, bookings, requests, notes }
+  data = { teacher, settings, bookings, requests, invitations, notes }
   const never = async () => {
     throw new Error('not used in render tests')
   }
@@ -58,6 +59,9 @@ beforeAll(async () => {
     addDayOff: never,
     removeDayOff: never,
     answerRequest: never,
+    getStudents: async () => [],
+    inviteStudent: never,
+    withdrawInvitation: never,
   }
 })
 
@@ -132,6 +136,24 @@ describe('Teacher pages render with the example data', () => {
     expect(bookings).not.toMatch(/Seat \d/)
   })
 
+  it('Dashboard and Booking requests: both offer "Invite a student"', () => {
+    expect(render(<TeacherDashboard />)).toContain('Invite a student')
+    expect(render(<BookingRequests />)).toContain('Invite a student')
+  })
+
+  it('Booking requests: the Invitations tab lists who was invited, with a status and Withdraw for the waiting ones', () => {
+    const requests = render(<BookingRequests />)
+    expect(requests).toContain('Invitations (1 waiting)')
+    const html = render(<BookingRequests />, '/?tab=invitations')
+    expect(html).toContain('Daniel O.')
+    expect(html).toContain('Let us check your graphing project before it is due.')
+    expect(html).toContain('Waiting')
+    expect(html).toContain('Withdraw the invitation to Daniel O.')
+    expect(html).toContain('Priya S.')
+    expect(html).toContain('Declined')
+    expect(html).not.toContain('Withdraw the invitation to Priya S.') // answered ones cannot be withdrawn
+  })
+
   it('Settings: profile, switches, lead time, preview and account', () => {
     const html = render(<TeacherSettings />)
     expect(html).toContain('Profile')
@@ -172,7 +194,7 @@ describe('App shell', () => {
 
   it('shows the nav tree, badges, the example-data chip and the tab bar', () => {
     const html = shell('/teacher/requests?tab=bookings')
-    for (const label of ['Dashboard', 'Schedule', 'Calendar', 'Office hours', 'Days off', 'Students', 'Booking requests', 'Booked seats', 'Settings']) {
+    for (const label of ['Dashboard', 'Schedule', 'Calendar', 'Office hours', 'Days off', 'Students', 'Booking requests', 'Booked seats', 'Invitations', 'Settings']) {
       expect(html).toContain(label)
     }
     expect(html).toContain('Example data')

@@ -1,21 +1,24 @@
 // Shared: unit tests for the domain rules.
 import { describe, expect, it } from 'vitest'
-import type { Booking, BookingRequest, Teacher, TimingDraft } from '../types'
+import type { Booking, BookingRequest, Invitation, Teacher, TimingDraft } from '../types'
 import {
   affectedOn,
   applyTimings,
   byBookingOrder,
   checkAccept,
+  checkAcceptInvitation,
   checkBooking,
   checkBookingReason,
   checkDayOff,
   checkHours,
+  checkInvite,
   checkRequest,
   disruption,
   firstBookableDay,
   floorNote,
   fullestOfficeHour,
   hoursNotices,
+  invitationView,
   listSlots,
   minSeats,
   officeHourState,
@@ -23,10 +26,12 @@ import {
   pastBookings,
   pendingRequests,
   slotRows,
+  sortInvitations,
   stepSeats,
   studentDay,
   upcomingBookings,
   validateHours,
+  waitingInvitations,
   type World,
 } from './rules'
 
@@ -529,5 +534,167 @@ describe('the state of an office hour on the Book page', () => {
     const w = world({ bookings: [third, first, second] })
     const row = slotRows(w, w.teachers[0], NEXT_TUE, NOW).find((r) => r.timing.id === 'lunch')!
     expect(row.bookings.map((b) => b.id)).toEqual([first.id, second.id, third.id])
+  })
+})
+
+// ---------------------------------------------------------------- invitations
+
+let inviteN = 0
+function invitation(partial: Partial<Invitation> = {}): Invitation {
+  inviteN += 1
+  return {
+    id: `i${inviteN}`,
+    teacherId: 'rivera',
+    studentId: 'maya',
+    studentName: 'Maya K.',
+    date: NEXT_TUE,
+    timingId: 'lunch',
+    message: 'Let us go over your test corrections.',
+    status: 'pending',
+    ...partial,
+  }
+}
+
+const invite = (over: Partial<Parameters<typeof checkInvite>[2]> = {}) => ({
+  teacherId: 'rivera',
+  studentId: 'maya',
+  studentName: 'Maya K.',
+  date: NEXT_TUE,
+  timingId: 'lunch',
+  message: 'Let us go over your test corrections.',
+  ...over,
+})
+
+describe('checkInvite', () => {
+  it('allows an invitation to a future office hour with room', () => {
+    expect(checkInvite(world(), [], invite(), NOW)).toEqual({ ok: true })
+  })
+
+  it('needs a student and an office hour', () => {
+    expect(checkInvite(world(), [], invite({ studentId: '' }), NOW)).toMatchObject({ ok: false, code: 'missing', message: 'Choose a student.' })
+    expect(checkInvite(world(), [], invite({ date: '' }), NOW)).toMatchObject({ ok: false, code: 'missing', message: 'Choose an office hour.' })
+    expect(checkInvite(world(), [], invite({ timingId: '' }), NOW)).toMatchObject({ ok: false, code: 'missing' })
+  })
+
+  it('needs a message of 10 to 300 characters', () => {
+    expect(checkInvite(world(), [], invite({ message: '   short ' }), NOW)).toMatchObject({ ok: false, code: 'reason' })
+    expect(checkInvite(world(), [], invite({ message: 'x'.repeat(10) }), NOW).ok).toBe(true)
+    expect(checkInvite(world(), [], invite({ message: 'x'.repeat(300) }), NOW).ok).toBe(true)
+    expect(checkInvite(world(), [], invite({ message: 'x'.repeat(301) }), NOW)).toMatchObject({ ok: false, code: 'reason' })
+  })
+
+  it('blocks a missing office hour, a day off, and one that has started', () => {
+    expect(checkInvite(world(), [], invite({ timingId: 'nope' }), NOW)).toMatchObject({ ok: false, code: 'no_office_hour' })
+    expect(checkInvite(world(), [], invite({ date: NEXT_WED }), NOW)).toMatchObject({ ok: false, code: 'no_office_hour' }) // no timing on a Wednesday
+    const off = world()
+    off.teachers[0].daysOff = [{ date: NEXT_TUE, reason: 'Trip' }]
+    expect(checkInvite(off, [], invite(), NOW)).toMatchObject({ ok: false, code: 'day_off' })
+    expect(checkInvite(world(), [], invite({ date: '2026-10-13' }), NOW)).toMatchObject({ ok: false, code: 'past' })
+  })
+
+  it('allows today until the office hour starts, and not from its start minute on', () => {
+    expect(checkInvite(world(), [], invite({ date: TODAY }), new Date(2026, 9, 15, 12, 9, 0)).ok).toBe(true)
+    expect(checkInvite(world(), [], invite({ date: TODAY }), new Date(2026, 9, 15, 12, 10, 0))).toMatchObject({ ok: false, code: 'past' })
+  })
+
+  it('blocks a student who already holds a spot, and a full office hour', () => {
+    const held = world({ bookings: [booking({ date: NEXT_TUE, studentId: 'maya' })] })
+    expect(checkInvite(held, [], invite(), NOW)).toMatchObject({ ok: false, code: 'already_booked', message: 'Maya K. is already booked in this office hour.' })
+    const full = world({ bookings: Array.from({ length: 4 }, () => booking({ date: NEXT_TUE })) })
+    expect(checkInvite(full, [], invite(), NOW)).toMatchObject({ ok: false, code: 'full' })
+  })
+
+  it('ignores cancelled bookings and bookings in other office hours', () => {
+    const w = world({
+      bookings: [
+        booking({ date: NEXT_TUE, studentId: 'maya', status: 'cancelled' }),
+        booking({ date: NEXT_TUE, timingId: 'after', studentId: 'maya' }),
+        ...Array.from({ length: 3 }, () => booking({ date: NEXT_TUE })),
+      ],
+    })
+    expect(checkInvite(w, [], invite(), NOW).ok).toBe(true) // 3 of 4 spots, and Maya is not in this one
+  })
+
+  it('refuses a second waiting invitation for the same student and office hour, but not a different one', () => {
+    const waiting = [invitation()]
+    expect(checkInvite(world(), waiting, invite(), NOW)).toMatchObject({ ok: false, code: 'already_invited' })
+    expect(checkInvite(world(), waiting, invite({ studentId: 'daniel', studentName: 'Daniel O.' }), NOW).ok).toBe(true)
+    expect(checkInvite(world(), waiting, invite({ timingId: 'after' }), NOW).ok).toBe(true)
+    expect(checkInvite(world(), waiting, invite({ date: NEXT_THU }), NOW).ok).toBe(true)
+  })
+
+  it('lets a teacher invite again once the earlier invitation was answered or withdrawn', () => {
+    for (const status of ['declined', 'withdrawn', 'accepted'] as const) {
+      expect(checkInvite(world(), [invitation({ status })], invite(), NOW).ok).toBe(true)
+    }
+  })
+
+  it("does not look at other teachers: a clash is the student's to find out when they accept", () => {
+    const w = world({ bookings: [booking({ date: NEXT_TUE, teacherId: 'okafor', studentId: 'maya' })] })
+    expect(checkInvite(w, [], invite(), NOW).ok).toBe(true)
+  })
+
+  it('names the student in the messages, with a fallback', () => {
+    const held = world({ bookings: [booking({ date: NEXT_TUE, studentId: 'maya' })] })
+    expect(checkInvite(held, [], invite({ studentName: '' }), NOW)).toMatchObject({ message: 'That student is already booked in this office hour.' })
+  })
+})
+
+describe('accepting an invitation', () => {
+  it('follows the booking rules: room, no clash, not started, not a day off', () => {
+    const i = invitation()
+    expect(checkAcceptInvitation(world(), i, 'maya', NOW).ok).toBe(true)
+    const full = world({ bookings: Array.from({ length: 4 }, () => booking({ date: NEXT_TUE })) })
+    expect(checkAcceptInvitation(full, i, 'maya', NOW)).toMatchObject({ ok: false, code: 'full' })
+    const clash = world({ bookings: [booking({ date: NEXT_TUE, teacherId: 'okafor', studentId: 'maya' })] })
+    expect(checkAcceptInvitation(clash, i, 'maya', NOW)).toMatchObject({ ok: false, code: 'conflict' })
+    expect(checkAcceptInvitation(world(), i, 'maya', new Date(2026, 9, 20, 12, 30, 0))).toMatchObject({ ok: false, code: 'past' })
+    const off = world()
+    off.teachers[0].daysOff = [{ date: NEXT_TUE, reason: 'Trip' }]
+    expect(checkAcceptInvitation(off, i, 'maya', NOW)).toMatchObject({ ok: false, code: 'day_off' })
+  })
+
+  it('is refused for someone else, and once it has been answered', () => {
+    expect(checkAcceptInvitation(world(), invitation(), 'daniel', NOW)).toMatchObject({ ok: false, code: 'not_found' })
+    for (const status of ['accepted', 'declined', 'withdrawn'] as const) {
+      expect(checkAcceptInvitation(world(), invitation({ status }), 'maya', NOW)).toMatchObject({ ok: false, code: 'not_found' })
+    }
+  })
+
+  it("reports the student's own spot in that office hour as already_booked", () => {
+    const w = world({ bookings: [booking({ date: NEXT_TUE, studentId: 'maya' })] })
+    expect(checkAcceptInvitation(w, invitation(), 'maya', NOW)).toMatchObject({ ok: false, code: 'already_booked' })
+  })
+})
+
+describe('what an invitation looks like', () => {
+  it('is waiting until its office hour starts, then expired; answered ones keep their status', () => {
+    const w = world()
+    expect(invitationView(w, invitation(), NOW)).toBe('waiting')
+    expect(invitationView(w, invitation(), new Date(2026, 9, 20, 12, 10, 0))).toBe('expired')
+    for (const status of ['accepted', 'declined', 'withdrawn'] as const) expect(invitationView(w, invitation({ status }), NOW)).toBe(status)
+  })
+
+  it('is expired when the teacher removed the timing', () => {
+    expect(invitationView(world(), invitation({ timingId: 'gone' }), NOW)).toBe('expired')
+  })
+
+  it('lists the waiting ones soonest first, for whoever is picked', () => {
+    const later = invitation({ date: NEXT_THU })
+    const sooner = invitation({ date: NEXT_TUE, timingId: 'after' })
+    const soonest = invitation({ date: NEXT_TUE, timingId: 'lunch' })
+    const other = invitation({ studentId: 'daniel' })
+    const done = invitation({ status: 'declined' })
+    const list = waitingInvitations(world(), [later, sooner, soonest, other, done], (i) => i.studentId === 'maya', NOW)
+    expect(list.map((i) => i.id)).toEqual([soonest.id, sooner.id, later.id])
+  })
+
+  it('sorts the screen list: waiting first, then the rest with the latest office hour first', () => {
+    const waiting = invitation({ date: NEXT_THU })
+    const oldDeclined = invitation({ date: NEXT_TUE, status: 'declined' })
+    const newDeclined = invitation({ date: NEXT_WED, status: 'declined' })
+    const expired = invitation({ date: '2026-10-13' })
+    const list = sortInvitations(world(), [oldDeclined, expired, waiting, newDeclined], NOW)
+    expect(list.map((i) => i.id)).toEqual([waiting.id, newDeclined.id, oldDeclined.id, expired.id])
   })
 })

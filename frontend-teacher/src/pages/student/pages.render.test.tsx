@@ -31,15 +31,16 @@ beforeAll(async () => {
     vi.setSystemTime(new Date(import.meta.env.VITE_TEST_NOW))
   }
   resetState()
-  const [teachers, settings, bookings, spotBookings, requests, notes] = await Promise.all([
+  const [teachers, settings, bookings, spotBookings, requests, invitations, notes] = await Promise.all([
     studentApi.getTeachers(),
     studentApi.getSettings(),
     studentApi.getBookings(),
     studentApi.getSpotBookings(),
     studentApi.getRequests(),
+    studentApi.getInvitations(),
     studentApi.getNotes(),
   ])
-  data = { teachers, settings, bookings, spotBookings, requests, notes }
+  data = { teachers, settings, bookings, spotBookings, requests, invitations, notes }
   const never = async () => {
     throw new Error('not used in render tests')
   }
@@ -59,6 +60,7 @@ beforeAll(async () => {
     cancelBooking: never,
     sendRequest: never,
     cancelRequest: never,
+    answerInvitation: never,
     saveSettings: never,
   }
 })
@@ -94,6 +96,43 @@ describe('Student pages render with the example data', () => {
     expect(html).toContain('href="/student/calendar"')
     expect(html).toContain('a day your teacher is out')
     expect(html).not.toMatch(/Seat \d/)
+  })
+
+  it('Home: a card with the invitation from a teacher, and Accept / Decline', () => {
+    const html = render(<StudentHome />)
+    expect(html).toContain('An invitation from your teacher')
+    expect(html).toContain('Mr. Okafor')
+    expect(html).toContain('Please bring your lab report draft so we can go through it together.')
+    expect(html).toContain('Accept the invitation from Mr. Okafor')
+    expect(html).toContain('Decline the invitation from Mr. Okafor')
+    expect(html).toContain('/student/bookings?tab=inv')
+  })
+
+  it('Home: no invitation card when nothing is waiting', () => {
+    const answered = data.invitations.map((i) => ({ ...i, status: 'declined' as const }))
+    const html = render(<StudentHome />, '/', '*', { data: { ...data, invitations: answered } })
+    expect(html).not.toContain('An invitation from your teacher')
+    expect(html).not.toContain('Invitations from your teachers')
+  })
+
+  it('Home: says why an invitation cannot be accepted right now, and turns Accept off', () => {
+    // Fill the invited office hour with other students, so the booking rules would refuse the booking.
+    const waiting = data.invitations.find((i) => i.studentId === 'maya' && i.status === 'pending')!
+    const max = data.teachers.find((t) => t.id === waiting.teacherId)!.max
+    const others = Array.from({ length: max }, (_, n) => ({
+      ...data.bookings[0],
+      id: `full${n}`,
+      teacherId: waiting.teacherId,
+      date: waiting.date,
+      timingId: waiting.timingId,
+      studentId: `other${n}`,
+      studentName: '',
+      reason: '',
+      status: 'confirmed' as const,
+    }))
+    const html = render(<StudentHome />, '/', '*', { data: { ...data, spotBookings: [...data.spotBookings, ...others] } })
+    expect(html).toContain('That office hour is full.')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Accept the invitation from Mr\. Okafor"/)
   })
 
   it('Find a teacher: every teacher, filters and next open spot', () => {
@@ -222,6 +261,18 @@ describe('Student pages render with the example data', () => {
     expect(req).toContain('Pending')
     expect(req).toContain('Cancel request')
     expect(req).toContain('accepted this time')
+  })
+
+  it('My bookings: the Invitations tab, with the waiting one first and the answers kept', () => {
+    const html = render(<MyBookings />, '/?tab=inv')
+    expect(html).toContain('Invitations (1 open)')
+    expect(html).toContain('Accept the invitation from Mr. Okafor')
+    const answered = data.invitations.map((i) => ({ ...i, status: 'accepted' as const }))
+    const done = render(<MyBookings />, '/?tab=inv', '*', { data: { ...data, invitations: answered } })
+    expect(done).toContain('Accepted')
+    expect(done).not.toContain('Accept the invitation from')
+    const none = render(<MyBookings />, '/?tab=inv', '*', { data: { ...data, invitations: [] } })
+    expect(none).toContain('No invitations.')
   })
 
   it('Settings: profile, switches, reminder time, preview and account', () => {

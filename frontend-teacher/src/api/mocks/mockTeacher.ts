@@ -6,7 +6,10 @@ import type {
   BookingRequest,
   DayOff,
   HoursInput,
+  Invitation,
+  InviteInput,
   Note,
+  StudentSummary,
   Teacher,
   TeacherSettings,
 } from '../../types'
@@ -17,15 +20,16 @@ import {
   checkAccept,
   checkDayOff,
   checkHours,
+  checkInvite,
   findTeacher,
   hoursNotices,
   orphanedBookings,
 } from '../../lib/rules'
 import { RuleError } from '../errors'
-import { assertOk, delay, pushNote, studentPrefsOf, teacherPrefsOf, worldOf } from './actions'
+import { assertOk, delay, pushNote, studentPrefsOf, studentsOf, teacherPrefsOf, worldOf } from './actions'
 import { meTeacher } from './identity'
 import type { DemoState } from './seed'
-import { getState, mutate } from './store'
+import { getState, mutate, nextId } from './store'
 
 const me = (d: DemoState): Teacher => {
   const t = findTeacher(worldOf(d), meTeacher())
@@ -149,6 +153,59 @@ export const mockTeacherApi = {
         studentPrefsOf(d, r.studentId).answer,
       )
       return { ...r }
+    })
+  },
+
+  /** The students this teacher can invite: everyone the school has, by name. */
+  async getStudents(): Promise<StudentSummary[]> {
+    await delay()
+    return studentsOf(getState())
+  },
+
+  /** Every invitation this teacher sent, whatever its status. */
+  async getInvitations(): Promise<Invitation[]> {
+    await delay()
+    return getState().invitations.filter((i) => i.teacherId === meTeacher())
+  },
+
+  /**
+   * Asks one student to come to one of this teacher's office hours. It holds no spot: the student's answer books it.
+   * The student is always told (an invitation is not one of the email switches they can turn off).
+   */
+  async inviteStudent(input: InviteInput): Promise<Invitation> {
+    await delay()
+    return mutate((d) => {
+      const t = me(d)
+      const student = studentsOf(d).find((s) => s.id === input.studentId)
+      assertOk(checkInvite(worldOf(d), d.invitations, { ...input, teacherId: t.id, studentName: student?.name ?? '' }, new Date()))
+      if (!student) throw new RuleError('not_found', 'That student no longer exists.')
+      const x = t.timings.find((y) => y.id === input.timingId)!
+      const invitation: Invitation = {
+        id: nextId(d, 'i'),
+        teacherId: t.id,
+        studentId: student.id,
+        studentName: student.name,
+        date: input.date,
+        timingId: x.id,
+        message: input.message.trim(),
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      }
+      d.invitations.push(invitation)
+      pushNote(d, student.id, `${t.name} invited you to ${x.name} on ${formatDateShort(invitation.date)}. Accept to book your spot.`)
+      return invitation
+    })
+  },
+
+  /** The teacher takes an invitation back before the student has answered. The student is told. */
+  async withdrawInvitation(id: string): Promise<void> {
+    await delay()
+    mutate((d) => {
+      const t = me(d)
+      const i = d.invitations.find((x) => x.id === id && x.teacherId === t.id && x.status === 'pending')
+      if (!i) throw new RuleError('not_found', 'That invitation was already answered.')
+      i.status = 'withdrawn'
+      pushNote(d, i.studentId, `${t.name} withdrew the invitation for ${formatDateShort(i.date)}.`)
     })
   },
 

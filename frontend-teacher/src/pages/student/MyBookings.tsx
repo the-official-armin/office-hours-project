@@ -1,5 +1,6 @@
-// Owner: Subgroup B (Teacher desktop UI). Purpose: the student's bookings (upcoming and past) and their requests for a
-// different time. Cancelling asks first. Bookings the teacher disrupted are flagged, never removed.
+// Owner: Subgroup B (Teacher desktop UI). Purpose: the student's bookings (upcoming and past), their requests for a
+// different time, and the invitations teachers sent them. Cancelling asks first. Bookings the teacher disrupted are flagged,
+// never removed.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Button, { Pill } from '../../components/common/Button'
@@ -9,20 +10,34 @@ import Chip from '../../components/common/Chip'
 import { ErrorText } from '../../components/common/fields'
 import PageHeader from '../../components/common/PageHeader'
 import { DateBlock } from '../../components/common/SpotDots'
-import { myWorld, useStudentData } from '../../hooks/StudentData'
+import InvitationRow from '../../components/student/InvitationRow'
+import { myWorld, spotWorld, useStudentData } from '../../hooks/StudentData'
 import { useAction } from '../../hooks/useAction'
 import { formatDateShort, formatRange, formatTime } from '../../lib/dates'
-import { DISRUPT_TEXT, disruption, findTeacher, pastBookings, timingOf, upcomingBookings } from '../../lib/rules'
+import {
+  checkAcceptInvitation,
+  DISRUPT_TEXT,
+  disruption,
+  errorOf,
+  findTeacher,
+  invitationTiming,
+  invitationView,
+  pastBookings,
+  sortInvitations,
+  timingOf,
+  upcomingBookings,
+  waitingInvitations,
+} from '../../lib/rules'
 import type { Booking } from '../../types'
 
-type Tab = 'up' | 'past' | 'req'
+type Tab = 'up' | 'past' | 'req' | 'inv'
 
 export default function MyBookings() {
-  const { data, now, cancelBooking, cancelRequest } = useStudentData()
+  const { data, now, cancelBooking, cancelRequest, answerInvitation } = useStudentData()
   const { run, error, pending, isPending } = useAction()
   const [params, setParams] = useSearchParams()
   const raw = params.get('tab')
-  const tab: Tab = raw === 'past' || raw === 'req' ? raw : 'up'
+  const tab: Tab = raw === 'past' || raw === 'req' || raw === 'inv' ? raw : 'up'
 
   const [cancelId, setCancelId] = useState('')
   const [message, setMessage] = useState('')
@@ -50,6 +65,9 @@ export default function MyBookings() {
   const past = pastBookings(world, () => true, now)
   const mine = [...data.requests].sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))
   const open = mine.filter((r) => r.status === 'pending').length
+  const spots = spotWorld(data)
+  const invitations = sortInvitations(world, data.invitations, now)
+  const invitesOpen = waitingInvitations(world, data.invitations, () => true, now).length
 
   const go = (next: Tab) => {
     setCancelId('')
@@ -87,7 +105,7 @@ export default function MyBookings() {
 
   return (
     <>
-      <PageHeader title="My bookings" subtitle="Your bookings, and the requests you sent for other times." />
+      <PageHeader title="My bookings" subtitle="Your bookings, the requests you sent for other times, and invitations from your teachers." />
 
       <Card aria-label="Bookings" className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2 pb-2" role="group" aria-label="Show">
@@ -99,6 +117,9 @@ export default function MyBookings() {
           </Pill>
           <Pill pressed={tab === 'req'} onClick={() => go('req')}>
             Requests ({open} open)
+          </Pill>
+          <Pill pressed={tab === 'inv'} onClick={() => go('inv')}>
+            Invitations ({invitesOpen} open)
           </Pill>
         </div>
         <ErrorText>{error}</ErrorText>
@@ -211,6 +232,36 @@ export default function MyBookings() {
                 )}
               </Row>
             ))
+          ))}
+
+        {tab === 'inv' &&
+          (invitations.length === 0 ? (
+            <Empty>No invitations. When a teacher invites you to an office hour, it shows up here and on your home page.</Empty>
+          ) : (
+            invitations.map((i, n) => {
+              const t = findTeacher(world, i.teacherId)
+              const view = invitationView(world, i, now)
+              return (
+                <InvitationRow
+                  key={i.id}
+                  first={n === 0}
+                  invitation={i}
+                  teacher={t}
+                  timing={invitationTiming(world, i)}
+                  view={view}
+                  blocked={view === 'waiting' ? errorOf(checkAcceptInvitation(spots, i, data.settings.id, now)) : ''}
+                  busy={isPending(`accepted:${i.id}`) ? 'accepted' : isPending(`declined:${i.id}`) ? 'declined' : null}
+                  disabled={pending}
+                  onAnswer={(answer) =>
+                    run(
+                      `${answer}:${i.id}`,
+                      () => answerInvitation(i.id, answer),
+                      answer === 'accepted' ? `Booked with ${t?.name ?? 'your teacher'}. They were told.` : 'Invitation declined.',
+                    )
+                  }
+                />
+              )
+            })
           ))}
       </Card>
     </>

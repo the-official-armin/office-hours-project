@@ -9,11 +9,16 @@
 //   - a full office hour, or a second spot in the same office hour
 //   - an office hour that overlaps another of their bookings in time, with any teacher
 // Existing bookings are flagged when disrupted, never auto-cancelled.
+//
+// Invitations (a teacher asks a student to come): the office hour must exist, be a working day, not have started, have room
+// and not already hold that student; a student can have one waiting invitation per office hour. It holds no spot. Accepting
+// books the spot with the booking rules above.
 import type {
   Booking,
   BookingRequest,
   Dow,
   HoursInput,
+  Invitation,
   ReminderLead,
   RuleCode,
   Teacher,
@@ -247,6 +252,101 @@ export function checkAccept(w: World, r: BookingRequest, now: Date): Check {
   if (combine(r.date, r.time) <= now) return fail('past', 'That time has already passed.')
   if (isOff(t, r.date)) return fail('day_off', `You are out on ${formatDateLong(r.date)}.`)
   return OK
+}
+
+// ---------------------------------------------------------------- invite a student
+
+export const INVITE_MESSAGE_MIN = REASON_MIN
+export const INVITE_MESSAGE_MAX = REASON_MAX
+
+export interface InviteAttempt {
+  teacherId: string
+  studentId: string
+  /** Only used to word the messages ("Maya K. is already booked in this office hour."). */
+  studentName: string
+  date: string
+  timingId: string
+  message: string
+}
+
+/**
+ * A teacher invites one student to one of their office hours. The invitation holds no spot, so the office hour only has to
+ * have room now. The student's own time clashes are checked when they accept (a teacher never sees another teacher's
+ * bookings). Order of the checks: choices, message, then the office hour (exists, day off, started), then who is in it.
+ */
+export function checkInvite(w: World, invitations: Invitation[], a: InviteAttempt, now: Date): Check {
+  const t = findTeacher(w, a.teacherId)
+  if (!t) return fail('not_found', 'That teacher no longer exists.')
+  if (!a.studentId) return fail('missing', 'Choose a student.')
+  if (!a.date || !a.timingId) return fail('missing', 'Choose an office hour.')
+  const n = a.message.trim().length
+  if (n < INVITE_MESSAGE_MIN) {
+    return fail('reason', `Tell the student why you want to see them (at least ${INVITE_MESSAGE_MIN} characters).`)
+  }
+  if (n > INVITE_MESSAGE_MAX) return fail('reason', `Keep the message under ${INVITE_MESSAGE_MAX} characters.`)
+  const x = t.timings.find((y) => y.id === a.timingId)
+  if (!x || !runsOn(x, a.date)) return fail('no_office_hour', 'That office hour does not exist.')
+  if (isOff(t, a.date)) return fail('day_off', `You are out on ${formatDateLong(a.date)}.`)
+  if (hasStarted(a.date, x.start, now)) return fail('past', 'That office hour has already started. Pick a later one.')
+  const who = a.studentName || 'That student'
+  const here = w.bookings.filter((b) => b.teacherId === t.id && b.date === a.date && b.timingId === x.id && isConfirmed(b))
+  if (here.some((b) => b.studentId === a.studentId)) return fail('already_booked', `${who} is already booked in this office hour.`)
+  if (here.length >= t.max) return fail('full', 'That office hour is full. Pick another one.')
+  const waiting = invitations.some(
+    (i) =>
+      i.status === 'pending' && i.teacherId === t.id && i.studentId === a.studentId && i.date === a.date && i.timingId === x.id,
+  )
+  if (waiting) return fail('already_invited', `${who} already has an invitation to this office hour.`)
+  return OK
+}
+
+/** Accepting books a spot, so it follows the booking rules. Only the invited student can answer, and only once. */
+export function checkAcceptInvitation(w: World, i: Invitation, studentId: string, now: Date): Check {
+  if (i.studentId !== studentId || i.status !== 'pending') return fail('not_found', 'That invitation was already answered.')
+  return checkBooking(w, { teacherId: i.teacherId, date: i.date, timingId: i.timingId, studentId }, now)
+}
+
+/** The office hour an invitation is for (undefined when the teacher has removed that timing). */
+export const invitationTiming = (w: World, i: Invitation): Timing | undefined =>
+  findTeacher(w, i.teacherId)?.timings.find((x) => x.id === i.timingId)
+
+export type InvitationView = 'waiting' | 'accepted' | 'declined' | 'withdrawn' | 'expired'
+
+export const INVITATION_LABEL: Record<InvitationView, string> = {
+  waiting: 'Waiting',
+  accepted: 'Accepted',
+  declined: 'Declined',
+  withdrawn: 'Withdrawn',
+  expired: 'Expired',
+}
+
+/** What to show for an invitation. A pending one whose office hour has started (or was removed) is "expired". */
+export function invitationView(w: World, i: Invitation, now: Date): InvitationView {
+  if (i.status !== 'pending') return i.status
+  const x = invitationTiming(w, i)
+  return x && !hasStarted(i.date, x.start, now) ? 'waiting' : 'expired'
+}
+
+const invitationKey = (w: World, i: Invitation) => i.date + (invitationTiming(w, i)?.start ?? '')
+
+/** Invitations still waiting for an answer, soonest office hour first. `pick` chooses whose (a teacher's or a student's). */
+export const waitingInvitations = (
+  w: World,
+  invitations: Invitation[],
+  pick: (i: Invitation) => boolean,
+  now: Date,
+): Invitation[] =>
+  invitations
+    .filter((i) => pick(i) && invitationView(w, i, now) === 'waiting')
+    .sort((a, b) => invitationKey(w, a).localeCompare(invitationKey(w, b)))
+
+/** The list on screen: the ones waiting first (soonest first), then the rest, latest office hour first. */
+export function sortInvitations(w: World, invitations: Invitation[], now: Date): Invitation[] {
+  const open = waitingInvitations(w, invitations, () => true, now)
+  const rest = invitations
+    .filter((i) => invitationView(w, i, now) !== 'waiting')
+    .sort((a, b) => invitationKey(w, b).localeCompare(invitationKey(w, a)))
+  return [...open, ...rest]
 }
 
 // ---------------------------------------------------------------- seats per office hour

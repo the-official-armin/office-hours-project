@@ -4,6 +4,7 @@ import type {
   Booking,
   BookingRequest,
   Dow,
+  Invitation,
   Note,
   StudentPrefs,
   Teacher,
@@ -24,6 +25,8 @@ export interface DemoState {
   teachers: Teacher[]
   bookings: Booking[]
   requests: BookingRequest[]
+  /** Invitations teachers sent to students. */
+  invitations: Invitation[]
   /** Each person's notifications, by their id ("maya", "rivera"...). */
   notes: Record<string, Note[]>
   /** Each teacher's / student's email switches and reminder time, by id. A person with no entry has the defaults. */
@@ -184,6 +187,31 @@ export function seedState(now: Date): DemoState {
   rq('alvarez', 'maya', ME, back([3], 1)[0], '16:00', 'Extra practice before the vocabulary test.', 'accepted', 'Ms. Alvarez accepted this time.')
   rq('lindqvist', 'maya', ME, back([1], 1)[0], '15:30', 'Talk through my thesis statement.', 'declined', 'Dr. Lindqvist: “I’m out Mondays. Please use Tuesday or Friday.”')
 
+  const invitations: Invitation[] = []
+  const inv = (
+    teacherId: string,
+    studentId: string,
+    studentName: string,
+    date: string,
+    timingId: string,
+    message: string,
+    status: Invitation['status'] = 'pending',
+  ) =>
+    invitations.push({
+      id: id('i'),
+      teacherId,
+      studentId,
+      studentName,
+      date,
+      timingId,
+      message,
+      status,
+      createdAt: new Date(now.getTime() - 5 * HOUR).toISOString(),
+    })
+  inv('okafor', 'maya', ME, ok[3], 'lunch', 'Please bring your lab report draft so we can go through it together.')
+  inv('rivera', 'daniel', 'Daniel O.', riv[4], 'lunch', 'Let us check your graphing project before it is due.')
+  inv('rivera', 'priya', 'Priya S.', riv[4], 'after', 'I would like to review your unit test together.', 'declined')
+
   const nowMs = now.getTime()
   const note = (text: string, hoursAgo: number, read: boolean): Note => ({ id: id('n'), text, at: nowMs - hoursAgo * HOUR, read })
   const notes: Record<string, Note[]> = {
@@ -207,6 +235,7 @@ export function seedState(now: Date): DemoState {
     teachers,
     bookings,
     requests,
+    invitations,
     notes,
     teacherPrefs: Object.fromEntries(teachers.map((t) => [t.id, defaultTeacherPrefs()])),
     studentPrefs: {

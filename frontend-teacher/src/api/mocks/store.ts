@@ -34,6 +34,8 @@ export function getState(): DemoState {
     try {
       const parsed: unknown = JSON.parse(raw)
       if (isDemoState(parsed)) {
+        // Data saved before invitations existed has no list yet. Start it empty instead of throwing the example data away.
+        if (!Array.isArray(parsed.invitations)) parsed.invitations = []
         current = parsed
         return current
       }

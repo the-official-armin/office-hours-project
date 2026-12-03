@@ -6,12 +6,16 @@ import type {
   BookingRequest,
   DayOff,
   HoursInput,
+  Invitation,
+  InviteInput,
   Note,
+  StudentSummary,
   Teacher,
   TeacherSettings,
 } from '../types'
 import { guardMock } from '../auth/guardMock'
 import { USE_MOCKS, request } from './client'
+import { emptyIfMissing } from './errors'
 import { mockTeacherApi } from './mocks/mockTeacher'
 
 export interface TeacherApi {
@@ -29,6 +33,14 @@ export interface TeacherApi {
   addDayOff(input: { date: string; reason: string }): Promise<{ dayOff: DayOff; affected: number }>
   removeDayOff(date: string): Promise<void>
   answerRequest(id: string, answer: 'accepted' | 'declined'): Promise<BookingRequest>
+  /** The students this teacher can invite (name and grade). */
+  getStudents(): Promise<StudentSummary[]>
+  /** Every invitation this teacher sent, whatever its status. */
+  getInvitations(): Promise<Invitation[]>
+  /** Asks a student to come to one of this teacher's office hours. It holds no spot; the student's answer books it. */
+  inviteStudent(input: InviteInput): Promise<Invitation>
+  /** Takes back an invitation the student has not answered yet. */
+  withdrawInvitation(id: string): Promise<void>
   getNotes(): Promise<Note[]>
   markNotesRead(): Promise<void>
 }
@@ -46,6 +58,11 @@ export const realTeacherApi: TeacherApi = {
   addDayOff: (input) => request('/teacher/days-off', { method: 'POST', ...body(input) }),
   removeDayOff: (date) => request(`/teacher/days-off/${date}`, { method: 'DELETE' }),
   answerRequest: (id, answer) => request(`/requests/${id}/answer`, { method: 'POST', ...body({ answer }) }),
+  // Invitations are not in the backend yet (proposed in docs/api-contract.md, "Invitations").
+  getStudents: () => request('/teacher/students'),
+  getInvitations: () => emptyIfMissing(request<Invitation[]>('/invitations?view=teacher')),
+  inviteStudent: (input) => request('/invitations', { method: 'POST', ...body(input) }),
+  withdrawInvitation: (id) => request(`/invitations/${id}`, { method: 'DELETE' }),
   getNotes: () => request('/notifications?view=teacher'),
   markNotesRead: () => request('/notifications/read-all?view=teacher', { method: 'POST' }),
 }

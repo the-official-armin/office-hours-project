@@ -14,7 +14,7 @@ export default function TabBar({ role, badges }: { role: Role; badges: ShellBadg
       className="fixed inset-x-0 bottom-0 z-30 flex gap-0.5 border-t border-line bg-surface px-[max(16px,env(safe-area-inset-right,0px))] pb-[calc(6px+env(safe-area-inset-bottom,0px))] pt-1.5 min-[900px]:hidden"
     >
       {TAB_ITEMS[role].map((tab) => {
-        const count = tab.badge ? badges[tab.badge] : 0
+        const count = [tab.badge ?? []].flat().reduce((sum, key) => sum + badges[key], 0)
         return (
           <Link
             key={tab.id}
